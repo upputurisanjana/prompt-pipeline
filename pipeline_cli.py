@@ -12,6 +12,7 @@ import json
 import re
 import os
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
@@ -25,6 +26,7 @@ if env_file.exists():
             os.environ.setdefault(key.strip(), value.strip())
 
 OPENROUTER_KEY = os.environ.get("OPENROUTER_API_KEY", "")
+MODEL = os.environ.get("PIPELINE_MODEL", "openai/gpt-4o-mini")
 
 # ── Prompt templates ───────────────────────────────────────────
 PROMPT_1 = """You are a professional meeting analyst with expertise in extracting structured information from raw, messy transcripts.
@@ -62,6 +64,8 @@ TRANSCRIPT:
 
 PROMPT_2 = """You are a project coordinator reasoning carefully about meeting commitments.
 
+Today's date is {today}.
+
 Below is structured data extracted from a meeting transcript. Your task is to enrich each commitment into a fully specified action item by reasoning step by step.
 
 THINK STEP BY STEP before producing your final answer. Record ALL your reasoning in the reasoning_trace field — this is mandatory.
@@ -70,9 +74,9 @@ REASONING RULES:
 1. For each commitment, assess urgency: explicit deadline? blocked by something?
 2. Resolve relative deadlines into one of: TODAY, THIS_WEEK, NEXT_WEEK, TBD
    - "today" / "right now" → TODAY
-   - "end of week", "Friday", "Wednesday", "this week" → THIS_WEEK
+   - "end of week", "Friday", "Wednesday", "this week" → THIS_WEEK (only if that day has not yet passed this week)
    - "next Thursday", "next week" → NEXT_WEEK
-   - vague, unspecified, or dependent → TBD
+   - vague, unspecified, or dependent, or a day that has already passed this week → TBD
 3. Assign priority:
    - HIGH: deadline is TODAY, or this item is blocked/blocking another
    - MEDIUM: deadline is THIS_WEEK or NEXT_WEEK
@@ -217,7 +221,7 @@ def stage1_understand(transcript: str) -> dict:
 
 def stage2_reason(brief: dict) -> dict:
     """Chain-of-thought. Assigns priorities, resolves deadlines, notes dependencies."""
-    prompt = PROMPT_2.format(brief=json.dumps(brief, indent=2))
+    prompt = PROMPT_2.format(brief=json.dumps(brief, indent=2), today=date.today().isoformat())
     raw = call_llm(prompt)
     return parse_json(raw, prompt)
 
